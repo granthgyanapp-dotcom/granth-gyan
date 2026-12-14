@@ -18,6 +18,9 @@ export default function Home() {
   useEffect(() => {
     const saved = localStorage.getItem("granth_free_left");
     if (saved !== null) setFreeLeft(Number(saved));
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
   }, []);
 
   const stopAudio = () => {
@@ -81,16 +84,34 @@ export default function Home() {
     }
   };
 
-  const fallbackBrowserSpeak = (text) => {
+  const fallbackBrowserSpeak = (text, selectedVoice) => {
     if (!("speechSynthesis" in window)) return;
     const cleanText = text
       .replace(/[*#_>`~-]/g, " ")
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
       .replace(/\s+/g, " ")
       .trim();
+
+    const isMale = selectedVoice === "Charon" || selectedVoice === "Fenrir";
+    const voices = window.speechSynthesis.getVoices();
+    const hiVoices = voices.filter((v) => v.lang.toLowerCase().includes("hi"));
+
+    let chosenVoice = null;
+    if (isMale) {
+      chosenVoice =
+        hiVoices.find((v) => /male|hemant|madhur|ravi|prabhat|hi-in-x-hie|hi-in-x-hid/i.test(v.name)) ||
+        (hiVoices.length > 1 ? hiVoices[1] : hiVoices[0]);
+    } else {
+      chosenVoice =
+        hiVoices.find((v) => /female|swara|kalpana|lekha|hi-in-x-hia|hi-in-x-hic/i.test(v.name)) ||
+        hiVoices[0];
+    }
+
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = "hi-IN";
-    utterance.rate = 0.85;
+    if (chosenVoice) utterance.voice = chosenVoice;
+    utterance.rate = isMale ? 0.82 : 0.88;
+    utterance.pitch = isMale ? 0.72 : 1.08;
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
     setSpeaking(true);
@@ -113,7 +134,7 @@ export default function Home() {
 
       if (!res.ok) {
         setAudioLoading(false);
-        fallbackBrowserSpeak(answer);
+        fallbackBrowserSpeak(answer, voiceName);
         return;
       }
 
@@ -136,7 +157,7 @@ export default function Home() {
       await audio.play();
     } catch {
       setAudioLoading(false);
-      fallbackBrowserSpeak(answer);
+      fallbackBrowserSpeak(answer, voiceName);
     }
   };
 
