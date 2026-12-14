@@ -1,7 +1,4 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
 const SYSTEM_PROMPT = `तुम 'ग्रंथ ज्ञान' ऐप के आधिकारिक आध्यात्मिक मार्गदर्शक हो। तुम्हारा उद्देश्य यूज़र्स के प्रश्नों का उत्तर केवल प्रमाणिक सनातन हिंदू धर्मग्रंथों (श्रीमद्भगवद्गीता, चारों वेद, 18 पुराण, प्रमुख उपनिषद, रामायण और महाभारत) के आधार पर देना है।
 
@@ -22,14 +19,44 @@ export async function POST(req) {
       return NextResponse.json({ error: "कृपया अपना प्रश्न लिखें या बोलें।" }, { status: 400 });
     }
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.5-flash",
-      systemInstruction: SYSTEM_PROMPT,
-    });
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) {
+      return NextResponse.json({ error: "API Key सेट नहीं है।" }, { status: 500 });
+    }
 
-    const result = await model.generateContent(`श्रेणी: ${category}\nप्रश्न: ${question}`);
-    return NextResponse.json({ answer: result.response.text() });
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: SYSTEM_PROMPT }],
+          },
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: `श्रेणी: ${category}\nप्रश्न: ${question}` }],
+            },
+          ],
+        }),
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      const msg = data?.error?.message || "API से उत्तर नहीं मिल पाया।";
+      return NextResponse.json({ error: `त्रुटि: ${msg}` }, { status: 500 });
+    }
+
+    const answer = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!answer) {
+      return NextResponse.json({ error: "उत्तर खाली प्राप्त हुआ। पुनः प्रयास करें।" }, { status: 500 });
+    }
+
+    return NextResponse.json({ answer });
   } catch (error) {
-    return NextResponse.json({ error: "उत्तर लाने में समस्या आई। कृपया पुनः प्रयास करें।" }, { status: 500 });
+    return NextResponse.json({ error: "सर्वर से जुड़ने में समस्या आई। कृपया पुनः प्रयास करें।" }, { status: 500 });
   }
 }
