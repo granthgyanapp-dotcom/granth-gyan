@@ -1,25 +1,49 @@
 "use client";
-import { useState, useRef } from "react";
+import { useState, useEffect } from "react";
 
 export default function Home() {
   const [question, setQuestion] = useState("");
   const [category, setCategory] = useState("श्रीमद्भगवद्गीता");
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [freeCount, setFreeCount] = useState(5);
-  const recognitionRef = useRef(null);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [freeLeft, setFreeLeft] = useState(5);
 
-  const categories = ["श्रीमद्भगवद्गीता", "वेद एवं उपनिषद", "पुराण एवं इतिहास", "जीवन समाधान"];
+  const categories = ["श्रीमद्भगवद्गीता", "वेद एवं उपनिषद", "पुराण एवं इतिहास", "रामायण व महाभारत", "दैनिक जीवन समाधान"];
 
-  const askQuestion = async () => {
-    if (!question.trim()) return;
-    if (freeCount <= 0) {
-      alert("आपके आज के 5 निःशुल्क प्रश्न पूरे हो गए हैं। प्रीमियम प्लान जल्द आ रहा है!");
+  useEffect(() => {
+    const saved = localStorage.getItem("granth_free_left");
+    if (saved !== null) setFreeLeft(Number(saved));
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
+  }, []);
+
+  const startVoiceInput = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert("आपके ब्राउज़र में बोलकर पूछने की सुविधा उपलब्ध नहीं है। कृपया टाइप करें।");
       return;
     }
-    stopSpeaking();
+    const recognition = new SpeechRecognition();
+    recognition.lang = "hi-IN";
+    recognition.onstart = () => setListening(true);
+    recognition.onend = () => setListening(false);
+    recognition.onresult = (e) => {
+      setQuestion(e.results[0][0].transcript);
+    };
+    recognition.start();
+  };
+
+  const handleAsk = async () => {
+    if (!question.trim()) return;
+    if (freeLeft <= 0) {
+      alert("आपके आज के 5 निःशुल्क प्रश्न पूरे हो गए हैं। असीमित प्रश्नों के लिए प्रीमियम सदस्यता लें या कल पुनः प्रयास करें।");
+      return;
+    }
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
     setLoading(true);
     setAnswer("");
 
@@ -32,83 +56,86 @@ export default function Home() {
       const data = await res.json();
       if (data.answer) {
         setAnswer(data.answer);
-        setFreeCount((prev) => prev - 1);
+        const updated = freeLeft - 1;
+        setFreeLeft(updated);
+        localStorage.setItem("granth_free_left", String(updated));
       } else {
-        setAnswer(data.error || "कोई त्रुटि हुई।");
+        setAnswer(data.error || "उत्तर लाने में समस्या आई। कृपया पुनः प्रयास करें।");
       }
     } catch {
-      setAnswer("इंटरनेट या सर्वर से जुड़ने में समस्या आई।");
+      setAnswer("नेटवर्क त्रुटि। कृपया अपना इंटरनेट जांचें।");
     } finally {
       setLoading(false);
     }
   };
 
-  const speakAnswer = () => {
-    if (!answer) return;
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const cleanText = answer.replace(/[*#📜🪔🪷—]/g, "");
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      utterance.lang = "hi-IN";
-      utterance.rate = 0.95;
-      utterance.onend = () => setIsSpeaking(false);
-      utterance.onerror = () => setIsSpeaking(false);
-      setIsSpeaking(true);
-      window.speechSynthesis.speak(utterance);
-    } else {
-      alert("आपके ब्राउज़र में बोलकर सुनने की सुविधा उपलब्ध नहीं है।");
-    }
-  };
-
-  const stopSpeaking = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-    }
-  };
-
-  const startListening = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      alert("आपके ब्राउज़र में माइक से बोलने की सुविधा सपोर्ट नहीं कर रही।");
+  const toggleSpeak = () => {
+    if (!("speechSynthesis" in window)) {
+      alert("आपके फोन में बोलकर सुनाने की सुविधा उपलब्ध नहीं है।");
       return;
     }
-    const recognition = new SpeechRecognition();
-    recognition.lang = "hi-IN";
-    recognition.onstart = () => setIsListening(true);
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      setQuestion(transcript);
-      setIsListening(false);
-    };
-    recognition.onerror = () => setIsListening(false);
-    recognition.onend = () => setIsListening(false);
-    recognitionRef.current = recognition;
-    recognition.start();
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+
+    // चिह्न, स्टार और इमोजी हटाकर केवल शुद्ध हिंदी पाठ तैयार करना
+    const cleanText = answer
+      .replace(/[*#_>`~-]/g, " ")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const voices = window.speechSynthesis.getVoices();
+    const hindiVoice =
+      voices.find((v) => v.lang === "hi-IN" && v.name.toLowerCase().includes("google")) ||
+      voices.find((v) => v.lang.toLowerCase().includes("hi"));
+
+    // लंबे उत्तर को वाक्यों में बांटकर पढ़ना ताकि आवाज़ बीच में रुके नहीं
+    const chunks = cleanText.match(/[^।.?!]+[।.?!]*/g) || [cleanText];
+    window.speechSynthesis.cancel();
+    setSpeaking(true);
+
+    chunks.forEach((chunk, index) => {
+      const utterance = new SpeechSynthesisUtterance(chunk.trim());
+      utterance.lang = "hi-IN";
+      if (hindiVoice) utterance.voice = hindiVoice;
+      utterance.rate = 0.92;
+      utterance.pitch = 1.0;
+      if (index === chunks.length - 1) {
+        utterance.onend = () => setSpeaking(false);
+      }
+      utterance.onerror = () => setSpeaking(false);
+      window.speechSynthesis.speak(utterance);
+    });
   };
 
   return (
-    <div style={{ maxWidth: "680px", margin: "0 auto", padding: "16px" }}>
-      <header style={{ background: "linear-gradient(135deg, #D9531E, #B83B0B)", color: "#FFF", padding: "20px", borderRadius: "16px", textAlign: "center", boxShadow: "0 4px 12px rgba(217,83,30,0.25)" }}>
-        <h1 style={{ margin: "0 0 6px 0", fontSize: "26px" }}>🕉️ ग्रंथ ज्ञान</h1>
-        <p style={{ margin: 0, fontSize: "14px", opacity: 0.95 }}>प्रस्तुति: ग्रंथ ज्ञान गंगा • शास्त्रों का सटीक मार्ग</p>
-        <div style={{ marginTop: "10px", display: "inline-block", background: "rgba(255,255,255,0.2)", padding: "4px 12px", borderRadius: "20px", fontSize: "13px" }}>
-          निःशुल्क प्रश्न शेष: <strong>{freeCount}/5</strong>
+    <div style={{ maxWidth: 650, margin: "0 auto", padding: 16 }}>
+      {/* हेडर */}
+      <header style={{ textAlign: "center", padding: "18px 10px", background: "linear-gradient(135deg, #b83b00, #e65c00)", color: "#fff", borderRadius: 16, boxShadow: "0 4px 12px rgba(184,59,0,0.25)" }}>
+        <h1 style={{ margin: 0, fontSize: 26 }}>🕉️ ग्रंथ ज्ञान</h1>
+        <p style={{ margin: "6px 0 0", fontSize: 13, opacity: 0.95 }}>प्रस्तुति: ग्रंथ ज्ञान गंगा • शास्त्रों का सटीक मार्ग</p>
+        <div style={{ marginTop: 10, display: "inline-block", background: "rgba(255,255,255,0.2)", padding: "4px 12px", borderRadius: 20, fontSize: 12 }}>
+          निःशुल्क प्रश्न शेष: <b>{freeLeft}/5</b>
         </div>
       </header>
 
-      <div style={{ display: "flex", gap: "8px", overflowX: "auto", padding: "14px 0" }}>
+      {/* ग्रंथ श्रेणी चयन */}
+      <div style={{ display: "flex", gap: 8, overflowX: "auto", padding: "14px 2px" }}>
         {categories.map((cat) => (
           <button
             key={cat}
             onClick={() => setCategory(cat)}
             style={{
               padding: "8px 14px",
-              borderRadius: "20px",
-              border: category === cat ? "2px solid #D9531E" : "1px solid #E2C6A8",
-              background: category === cat ? "#D9531E" : "#FFF",
-              color: category === cat ? "#FFF" : "#5A381E",
-              fontWeight: "600",
+              borderRadius: 20,
+              border: category === cat ? "none" : "1px solid #d9b38c",
+              background: category === cat ? "#b83b00" : "#fff",
+              color: category === cat ? "#fff" : "#5c2b00",
+              fontWeight: "bold",
+              fontSize: 13,
               whiteSpace: "nowrap",
               cursor: "pointer",
             }}
@@ -118,56 +145,83 @@ export default function Home() {
         ))}
       </div>
 
-      <div style={{ background: "#FFF", padding: "16px", borderRadius: "16px", border: "1px solid #EBD5BD", boxShadow: "0 2px 8px rgba(0,0,0,0.04)" }}>
+      {/* प्रश्न बॉक्स */}
+      <div style={{ background: "#fff", padding: 16, borderRadius: 16, boxShadow: "0 2px 10px rgba(0,0,0,0.06)" }}>
         <textarea
           rows={3}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="अपना प्रश्न यहाँ लिखें या नीचे माइक दबाकर बोलें... (जैसे: मन की शांति कैसे पाएं?)"
-          style={{ width: "100%", border: "none", outline: "none", fontSize: "16px", resize: "none", fontFamily: "inherit", boxSizing: "border-box" }}
+          placeholder="अपना प्रश्न लिखें या नीचे माइक दबाकर बोलें... (जैसे: मन की शांति कैसे पाएं?)"
+          style={{ width: "100%", border: "1px solid #e0c3a3", borderRadius: 12, padding: 12, fontSize: 16, boxSizing: "border-box", outline: "none" }}
         />
-        <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
+
+        <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
           <button
-            onClick={startListening}
-            style={{ flex: 1, padding: "12px", borderRadius: "12px", border: "1px solid #D9531E", background: isListening ? "#FFE4D6" : "#FFF8F0", color: "#D9531E", fontWeight: "bold", fontSize: "15px", cursor: "pointer" }}
+            onClick={startVoiceInput}
+            style={{
+              flex: 1,
+              padding: "12px",
+              borderRadius: 12,
+              border: "1px solid #b83b00",
+              background: listening ? "#ffe0cc" : "#fff7f0",
+              color: "#b83b00",
+              fontWeight: "bold",
+              fontSize: 15,
+              cursor: "pointer",
+            }}
           >
-            {isListening ? "🎙️ सुन रहा हूँ..." : "🎤 बोलकर पूछें"}
+            {listening ? "🎙️ सुन रहा हूँ..." : "🎤 बोलकर पूछें"}
           </button>
+
           <button
-            onClick={askQuestion}
+            onClick={handleAsk}
             disabled={loading}
-            style={{ flex: 2, padding: "12px", borderRadius: "12px", border: "none", background: "#D9531E", color: "#FFF", fontWeight: "bold", fontSize: "16px", cursor: "pointer" }}
+            style={{
+              flex: 2,
+              padding: "12px",
+              borderRadius: 12,
+              border: "none",
+              background: "#d34800",
+              color: "#fff",
+              fontWeight: "bold",
+              fontSize: 16,
+              cursor: "pointer",
+            }}
           >
-            {loading ? "शास्त्रों में खोज रहे हैं..." : "उत्तर प्राप्त करें ✨"}
+            {loading ? "⏳ शास्त्रों में खोज जारी..." : "उत्तर प्राप्त करें ✨"}
           </button>
         </div>
       </div>
 
+      {/* उत्तर कार्ड */}
       {answer && (
-        <div style={{ marginTop: "20px", background: "#FFF", padding: "20px", borderRadius: "16px", border: "2px solid #F2C99E", boxShadow: "0 4px 14px rgba(0,0,0,0.06)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", borderBottom: "1px solid #F3E2D0", paddingBottom: "10px" }}>
-            <span style={{ fontWeight: "bold", color: "#B83B0B" }}>📖 शास्त्र समाधान</span>
-            {!isSpeaking ? (
-              <button
-                onClick={speakAnswer}
-                style={{ background: "#1E7E34", color: "#FFF", border: "none", padding: "8px 16px", borderRadius: "20px", fontWeight: "bold", fontSize: "14px", cursor: "pointer" }}
-              >
-                🔊 बोलकर सुनें
-              </button>
-            ) : (
-              <button
-                onClick={stopSpeaking}
-                style={{ background: "#C82333", color: "#FFF", border: "none", padding: "8px 16px", borderRadius: "20px", fontWeight: "bold", fontSize: "14px", cursor: "pointer" }}
-              >
-                ⏹️ रोकें
-              </button>
-            )}
+        <div style={{ marginTop: 18, background: "#fff", padding: 18, borderRadius: 16, borderLeft: "5px solid #d34800", boxShadow: "0 3px 12px rgba(0,0,0,0.08)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <span style={{ fontWeight: "bold", color: "#b83b00", fontSize: 15 }}>📖 शास्त्र समाधान</span>
+            <button
+              onClick={toggleSpeak}
+              style={{
+                padding: "6px 14px",
+                borderRadius: 20,
+                border: "none",
+                background: speaking ? "#b00020" : "#2e7d32",
+                color: "#fff",
+                fontSize: 13,
+                fontWeight: "bold",
+                cursor: "pointer",
+              }}
+            >
+              {speaking ? "⏹️ रोकें" : "🔊 बोलकर सुनें"}
+            </button>
           </div>
-          <div style={{ whiteSpace: "pre-wrap", lineHeight: "1.75", fontSize: "16px" }}>{answer}</div>
+          <div style={{ whiteSpace: "pre-line", lineHeight: 1.75, fontSize: 16, color: "#222" }}>
+            {answer}
+          </div>
         </div>
       )}
 
-      <div style={{ marginTop: "24px", padding: "12px", background: "#F5E6D3", borderRadius: "10px", textAlign: "center", fontSize: "12px", color: "#7A583B", border: "1px dashed #C9A682" }}>
+      {/* विज्ञापन स्थान (Google AdSense / AdMob के लिए तैयार) */}
+      <div style={{ marginTop: 22, padding: 14, textAlign: "center", background: "#f2e6d8", borderRadius: 12, border: "1px dashed #c49a6c", fontSize: 12, color: "#7a5230" }}>
         विज्ञापन स्थान (Google AdSense / AdMob Banner)
       </div>
     </div>
