@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 export default function Home() {
   const [question, setQuestion] = useState("");
@@ -8,17 +8,30 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [voiceName, setVoiceName] = useState("Charon");
   const [freeLeft, setFreeLeft] = useState(5);
+  const audioRef = useRef(null);
 
   const categories = ["श्रीमद्भगवद्गीता", "वेद एवं उपनिषद", "पुराण एवं इतिहास", "रामायण व महाभारत", "दैनिक जीवन समाधान"];
 
   useEffect(() => {
     const saved = localStorage.getItem("granth_free_left");
     if (saved !== null) setFreeLeft(Number(saved));
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.getVoices();
-    }
   }, []);
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
+    setAudioLoading(false);
+  };
 
   const startVoiceInput = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -42,8 +55,7 @@ export default function Home() {
       alert("आपके आज के 5 निःशुल्क प्रश्न पूरे हो गए हैं। असीमित प्रश्नों के लिए प्रीमियम सदस्यता लें या कल पुनः प्रयास करें।");
       return;
     }
-    window.speechSynthesis?.cancel();
-    setSpeaking(false);
+    stopAudio();
     setLoading(true);
     setAnswer("");
 
@@ -69,46 +81,63 @@ export default function Home() {
     }
   };
 
-  const toggleSpeak = () => {
-    if (!("speechSynthesis" in window)) {
-      alert("आपके फोन में बोलकर सुनाने की सुविधा उपलब्ध नहीं है।");
-      return;
-    }
-    if (speaking) {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
-      return;
-    }
-
-    // चिह्न, स्टार और इमोजी हटाकर केवल शुद्ध हिंदी पाठ तैयार करना
-    const cleanText = answer
+  const fallbackBrowserSpeak = (text) => {
+    if (!("speechSynthesis" in window)) return;
+    const cleanText = text
       .replace(/[*#_>`~-]/g, " ")
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
       .replace(/\s+/g, " ")
       .trim();
-
-    const voices = window.speechSynthesis.getVoices();
-    const hindiVoice =
-      voices.find((v) => v.lang === "hi-IN" && v.name.toLowerCase().includes("google")) ||
-      voices.find((v) => v.lang.toLowerCase().includes("hi"));
-
-    // लंबे उत्तर को वाक्यों में बांटकर पढ़ना ताकि आवाज़ बीच में रुके नहीं
-    const chunks = cleanText.match(/[^।.?!]+[।.?!]*/g) || [cleanText];
-    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = "hi-IN";
+    utterance.rate = 0.85;
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
     setSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
 
-    chunks.forEach((chunk, index) => {
-      const utterance = new SpeechSynthesisUtterance(chunk.trim());
-      utterance.lang = "hi-IN";
-      if (hindiVoice) utterance.voice = hindiVoice;
-      utterance.rate = 0.92;
-      utterance.pitch = 1.0;
-      if (index === chunks.length - 1) {
-        utterance.onend = () => setSpeaking(false);
+  const toggleSpeak = async () => {
+    if (speaking || audioLoading) {
+      stopAudio();
+      return;
+    }
+
+    setAudioLoading(true);
+    try {
+      const res = await fetch("/api/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: answer, voiceName }),
+      });
+
+      if (!res.ok) {
+        setAudioLoading(false);
+        fallbackBrowserSpeak(answer);
+        return;
       }
-      utterance.onerror = () => setSpeaking(false);
-      window.speechSynthesis.speak(utterance);
-    });
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+
+      audio.onended = () => {
+        setSpeaking(false);
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        setSpeaking(false);
+        URL.revokeObjectURL(url);
+      };
+
+      setAudioLoading(false);
+      setSpeaking(true);
+      await audio.play();
+    } catch {
+      setAudioLoading(false);
+      fallbackBrowserSpeak(answer);
+    }
   };
 
   return (
@@ -196,23 +225,38 @@ export default function Home() {
       {/* उत्तर कार्ड */}
       {answer && (
         <div style={{ marginTop: 18, background: "#fff", padding: 18, borderRadius: 16, borderLeft: "5px solid #d34800", boxShadow: "0 3px 12px rgba(0,0,0,0.08)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
             <span style={{ fontWeight: "bold", color: "#b83b00", fontSize: 15 }}>📖 शास्त्र समाधान</span>
-            <button
-              onClick={toggleSpeak}
-              style={{
-                padding: "6px 14px",
-                borderRadius: 20,
-                border: "none",
-                background: speaking ? "#b00020" : "#2e7d32",
-                color: "#fff",
-                fontSize: 13,
-                fontWeight: "bold",
-                cursor: "pointer",
-              }}
-            >
-              {speaking ? "⏹️ रोकें" : "🔊 बोलकर सुनें"}
-            </button>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <select
+                value={voiceName}
+                onChange={(e) => {
+                  stopAudio();
+                  setVoiceName(e.target.value);
+                }}
+                style={{ padding: "5px 8px", borderRadius: 12, border: "1px solid #d9b38c", fontSize: 12, background: "#fff7f0", color: "#5c2b00" }}
+              >
+                <option value="Charon">🎙️ कथावाचक (पुरुष)</option>
+                <option value="Kore">🎙️ सौम्य वाणी (स्त्री)</option>
+                <option value="Aoede">🎙️ मधुर वाणी (स्त्री)</option>
+                <option value="Fenrir">🎙️ गंभीर वाणी (पुरुष)</option>
+              </select>
+              <button
+                onClick={toggleSpeak}
+                style={{
+                  padding: "6px 14px",
+                  borderRadius: 20,
+                  border: "none",
+                  background: speaking ? "#b00020" : "#2e7d32",
+                  color: "#fff",
+                  fontSize: 13,
+                  fontWeight: "bold",
+                  cursor: "pointer",
+                }}
+              >
+                {audioLoading ? "⏳ आवाज़ बन रही है..." : speaking ? "⏹️ रोकें" : "🔊 बोलकर सुनें"}
+              </button>
+            </div>
           </div>
           <div style={{ whiteSpace: "pre-line", lineHeight: 1.75, fontSize: 16, color: "#222" }}>
             {answer}
