@@ -10,14 +10,11 @@ export default function Home() {
   const [speaking, setSpeaking] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [voiceName, setVoiceName] = useState("Charon");
-  const [freeLeft, setFreeLeft] = useState(5);
   const audioRef = useRef(null);
 
   const categories = ["श्रीमद्भगवद्गीता", "वेद एवं उपनिषद", "पुराण एवं इतिहास", "रामायण व महाभारत", "दैनिक जीवन समाधान"];
 
   useEffect(() => {
-    const saved = localStorage.getItem("granth_free_left");
-    if (saved !== null) setFreeLeft(Number(saved));
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.getVoices();
     }
@@ -54,10 +51,6 @@ export default function Home() {
 
   const handleAsk = async () => {
     if (!question.trim()) return;
-    if (freeLeft <= 0) {
-      alert("आपके आज के 5 निःशुल्क प्रश्न पूरे हो गए हैं। असीमित प्रश्नों के लिए प्रीमियम सदस्यता लें या कल पुनः प्रयास करें।");
-      return;
-    }
     stopAudio();
     setLoading(true);
     setAnswer("");
@@ -71,9 +64,6 @@ export default function Home() {
       const data = await res.json();
       if (data.answer) {
         setAnswer(data.answer);
-        const updated = freeLeft - 1;
-        setFreeLeft(updated);
-        localStorage.setItem("granth_free_left", String(updated));
       } else {
         setAnswer(data.error || "उत्तर लाने में समस्या आई। कृपया पुनः प्रयास करें।");
       }
@@ -168,7 +158,7 @@ export default function Home() {
         <h1 style={{ margin: 0, fontSize: 26 }}>🕉️ ग्रंथ ज्ञान</h1>
         <p style={{ margin: "6px 0 0", fontSize: 13, opacity: 0.95 }}>प्रस्तुति: ग्रंथ ज्ञान गंगा • शास्त्रों का सटीक मार्ग</p>
         <div style={{ marginTop: 10, display: "inline-block", background: "rgba(255,255,255,0.2)", padding: "4px 12px", borderRadius: 20, fontSize: 12 }}>
-          निःशुल्क प्रश्न शेष: <b>{freeLeft}/5</b>
+          निःशुल्क आध्यात्मिक मार्गदर्शन
         </div>
       </header>
 
